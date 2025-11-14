@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Teachable Machine - Questionário</title>
+
+    <style>
+        /* =========================
+           ESTILOS GERAIS
+        ========================= */
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #0a2a43, #0e4c75);
+            color: #e3f6ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        h1 {
+            margin-top: 25px;
+            font-size: 30px;
+        }
+
+        button {
+            margin-top: 20px;
+            padding: 12px 25px;
+            font-size: 18px;
+            background: #00b7ff;
+            color: #002235;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: 0.3s ease;
+            font-weight: bold;
+        }
+        
+        button:hover {
+            background: #72eaff;
+            transform: scale(1.08);
+        }
+
+        #canvas {
+            margin-top: 30px;
+            border-radius: 12px;
+            box-shadow: 0 0 25px rgba(0, 187, 255, 0.5);
+            border: 2px solid #00b7ff;
+        }
+
+        #label-container {
+            margin-top: 20px;
+            width: 330px;
+            padding: 15px;
+            background: rgba(0, 40, 70, 0.35);
+            backdrop-filter: blur(6px);
+            border-radius: 12px;
+            box-shadow: 0 0 15px rgba(0, 187, 255, 0.4);
+        }
+
+        #label-container div {
+            padding: 8px;
+            font-size: 18px;
+            border-bottom: 1px solid rgba(0, 200, 255, 0.2);
+        }
+
+        #label-container div:last-child {
+            border-bottom: none;
+        }
+
+        #pergunta {
+            margin-top: 25px;
+            font-size: 22px;
+            color: #9be9ff;
+            font-weight: bold;
+        }
+
+        #timer {
+            font-size: 28px;
+            margin-top: 10px;
+            color: #ffffff;
+        }
+
+        #resultado-final {
+            margin-top: 35px;
+            width: 400px;
+            padding: 20px;
+            background: rgba(0, 60, 100, 0.45);
+            backdrop-filter: blur(7px);
+            border-radius: 16px;
+            box-shadow: 0 0 20px rgba(0, 187, 255, 0.4);
+            display: none;
+        }
+
+        #resultado-final h2 {
+            margin-bottom: 20px;
+            font-size: 24px;
+            color: #9be9ff;
+        }
+        
+        #resultado-final p {
+            font-size: 18px;
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(0, 187, 255, 0.2);
+        }
+
+        #resultado-final p:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Teachable Machine Pose Model</h1>
+    <button onclick="init()">Iniciar Questionário</button>
+
+    <div id="pergunta"></div>
+    <div id="timer"></div>
+
+    <canvas id="canvas"></canvas>
+    <div id="label-container"></div>
+
+    <div id="resultado-final">
+        <h2>Respostas Registradas</h2>
+        <p id="resp1"></p>
+        <p id="resp2"></p>
+        <p id="resp3"></p>
+        <p id="resp4"></p>
+        <p id="resp5"></p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+
+    <script>
+        const URL = "./my_model/";
+        let model, webcam, ctx, labelContainer, maxPredictions;
+
+        const perguntas = [
+            "1. Você gosta dos cursos do SENAI Automobilistico?",
+            "2. Você é entusiasta de IA?",
+            "3. Você está gostando do curso de Programação em Inteligencia Artificial Generativa?",
+            "4. Os professores do Senai Automobilistico são bons?",
+            "5. Você indicaria os cursos do Senai automobilistico?"
+        ];
+
+        let respostas = [];
+        let perguntaAtual = 0;
+        let timer = 5;
+        let intervalo;
+
+        async function init() {
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+
+            model = await tmPose.load(modelURL, metadataURL);
+            maxPredictions = model.getTotalClasses();
+
+            const size = 200;
+            const flip = true;
+            webcam = new tmPose.Webcam(size, size, flip);
+            await webcam.setup();
+            await webcam.play();
+            window.requestAnimationFrame(loop);
+
+            const canvas = document.getElementById("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            ctx = canvas.getContext("2d");
+
+            labelContainer = document.getElementById("label-container");
+            labelContainer.innerHTML = "";
+            for (let i = 0; i < maxPredictions; i++) {
+                labelContainer.appendChild(document.createElement("div"));
+            }
+
+            iniciarPergunta();
+        }
+
+        function iniciarPergunta() {
+            document.getElementById("pergunta").innerText = perguntas[perguntaAtual];
+            timer = 5;
+            document.getElementById("timer").innerText = timer;
+
+            intervalo = setInterval(() => {
+                timer--;
+                document.getElementById("timer").innerText = timer;
+
+                if (timer <= 0) {
+                    clearInterval(intervalo);
+                    salvarResposta();
+                }
+            }, 1000);
+        }
+
+        async function loop() {
+            webcam.update();
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+            const prediction = await model.predict(posenetOutput);
+
+            for (let i = 0; i < maxPredictions; i++) {
+                const classPrediction = prediction[i].className + ": " + prediction[i].probability.toFixed(2);
+                labelContainer.childNodes[i].innerHTML = classPrediction;
+            }
+
+            drawPose(pose);
+        }
+
+        function salvarResposta() {
+            let label = labelContainer.childNodes;
+            let classe = "Indefinido";
+            let maior = 0;
+
+            for (let i = 0; i < label.length; i++) {
+                let prob = parseFloat(label[i].innerText.split(": ")[1]);
+                if (prob > maior) {
+                    maior = prob;
+                    classe = label[i].innerText.split(": ")[0];
+                }
+            }
+
+            respostas.push(classe);
+
+            perguntaAtual++;
+
+            if (perguntaAtual < perguntas.length) {
+                iniciarPergunta();
+            } else {
+                mostrarResultados();
+            }
+        }
+
+        function mostrarResultados() {
+            document.getElementById("resultado-final").style.display = "block";
+
+            document.getElementById("resp1").innerText = perguntas[0] + " → " + respostas[0];
+            document.getElementById("resp2").innerText = perguntas[1] + " → " + respostas[1];
+            document.getElementById("resp3").innerText = perguntas[2] + " → " + respostas[2];
+            document.getElementById("resp4").innerText = perguntas[3] + " → " + respostas[3];
+            document.getElementById("resp5").innerText = perguntas[4] + " → " + respostas[4];
+        }
+
+        function drawPose(pose) {
+            if (webcam.canvas) {
+                ctx.drawImage(webcam.canvas, 0, 0);
+                if (pose) {
+                    const minPartConfidence = 0.5;
+                    tmPose.drawKeypoints(pose.keypoints, minPartConfidence, ctx);
+                    tmPose.drawSkeleton(pose.keypoints, minPartConfidence, ctx);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
